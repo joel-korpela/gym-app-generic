@@ -995,6 +995,10 @@
       <div class="progress-wrap">
         <div class="progress-track"><div class="progress-fill" id="prog-fill" style="width:0%"></div></div>
         <div class="progress-label" id="prog-label">0 / 0 sarjaa tehty</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;">
+          <div id="session-clock" style="font-variant-numeric:tabular-nums;color:var(--muted);">⏱️ --:--</div>
+          <button class="btn btn-gold" id="session-start-btn" onclick="startSession()">▶️ Aloita treeni</button>
+        </div>
       </div>
       <div id="exercises"></div>
     </div>
@@ -1210,6 +1214,8 @@ function renderThemeGrid() {
 // ─────────────────────────────────────────────
 function init() {
   loadData();
+  setInterval(renderSessionClock, 1000);
+  renderSessionClock();
   renderWorkout();
   renderHistory();
   renderExerciseSelect();
@@ -1903,6 +1909,32 @@ function timerAlert() {
 // ─────────────────────────────────────────────
 //  WORKOUT ACTIONS
 // ─────────────────────────────────────────────
+function fmtDuration(ms) {
+  const t = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
+  const p = function(n) { return String(n).padStart(2, '0'); };
+  return h ? h + ':' + p(m) + ':' + p(sec) : p(m) + ':' + p(sec);
+}
+
+function startSession() {
+  if (currentWorkout.startedAt) return;
+  currentWorkout.startedAt = new Date().toISOString();
+  persist();
+  renderSessionClock();
+  showToast('▶️ Treeni aloitettu');
+}
+
+function renderSessionClock() {
+  const clock = document.getElementById('session-clock');
+  const btn   = document.getElementById('session-start-btn');
+  if (!clock || !currentWorkout) return;
+  const started = currentWorkout.startedAt;
+  btn.style.display = started ? 'none' : '';
+  clock.textContent = started
+    ? '⏱️ ' + fmtDuration(Date.now() - new Date(started).getTime())
+    : '⏱️ --:--';
+}
+
 function finishWorkout() {
   const done = currentWorkout.exercises.reduce((n, ex) =>
     n + ex.sets.filter(s => s.done).length, 0);
@@ -1919,7 +1951,15 @@ function finishWorkout() {
   if (!confirm(confirmMsg)) return;
 
   if (activePlan) currentWorkout.variant = activePlan;
-  workoutHistory.push({ ...currentWorkout, savedAt: new Date().toISOString() });
+  const endedAt = new Date();
+  const finished = { ...currentWorkout, savedAt: endedAt.toISOString() };
+  let durationStr = '';
+  if (finished.startedAt) {
+    finished.endedAt = endedAt.toISOString();
+    finished.durationMs = endedAt - new Date(finished.startedAt);
+    durationStr = fmtDuration(finished.durationMs);
+  }
+  workoutHistory.push(finished);
 
   if (nextPlan) {
     activePlan = nextPlan;
@@ -1932,8 +1972,9 @@ function finishWorkout() {
   renderWorkout();
   renderHistory();
   renderPlanBadge();
+  renderSessionClock();
   showTab('workout');
-  showToast('💪 Hyvä treeni! Tallennettu historiaan ✅' + (nextPlan ? ' · Seuraava: Treeni ' + nextPlan : ''));
+  showToast('💪 Hyvä treeni! Tallennettu historiaan ✅' + (durationStr ? ' · Kesto ' + durationStr : '') + (nextPlan ? ' · Seuraava: Treeni ' + nextPlan : ''));
 }
 
 function resetWorkout() {
@@ -1964,6 +2005,7 @@ function renderHistory() {
     var dayStr  = fmtDate(date);
     var timeStr = date.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
     var vLabel  = w.variant ? ' · Treeni ' + esc(w.variant) : '';
+    var durLabel = w.durationMs != null ? ' · ⏱️ ' + fmtDuration(w.durationMs) : '';
 
     var exHtml = '';
     w.exercises.forEach(function(ex) {
@@ -1989,7 +2031,7 @@ function renderHistory() {
     item.className = 'hist-item';
     item.innerHTML =
       '<div class="hist-date">' +
-        '📅 ' + dayStr + vLabel +
+        '📅 ' + dayStr + vLabel + durLabel +
         '<span class="hist-date-right">' +
           timeStr +
           '<button class="hist-delete-btn" onclick="deleteWorkout(' + origIdx + ')" title="Poista treeni" aria-label="Poista treeni">🗑️</button>' +
